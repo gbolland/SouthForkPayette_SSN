@@ -26,8 +26,8 @@ samplingSites = [
 ]
 
 # Read watersheds
-existing = gpd.read_file("anna_SFP/alder/SFP_full_channet.shp")
-nhd = gpd.read_file("STREAM.gpkg", layer="aldershed_corrected")
+existing = gpd.read_file("12_archives/anna_SFP/alder/SFP_full_channet.shp")
+nhd = gpd.read_file("01_nhd_data/STREAM.gpkg", layer="aldershed_corrected")
 
 existing = existing.set_crs('EPSG:4326')
 existing = existing.to_crs('EPSG:26911')
@@ -50,7 +50,7 @@ nhd_length = nhd_lines.length
 nhd_overlap_length = nhd_overlap.length
 
 print(f'% of existing covered by nhd: {existing_overlap_length/existing_length}')
-print(f'extra in nhd: {nhd_length-nhd_overlap_length}')
+print(f'extra in nhd: {(nhd_length-nhd_overlap_length)/nhd_length}')
 
 # plot
 fig, ax = plt.subplots()
