@@ -1,0 +1,17 @@
+# ignore everything except code
+*
+!*/
+!*.py
+!*.ipynb
+!*.R
+!*.r
+!*.Rmd
+!.gitignore
+
+# skip environments and checkpoints
+.venv/
+venv/
+env/
+renv/
+.ipynb_checkpoints/
+12_archives/

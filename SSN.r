@@ -14,16 +14,16 @@ sfp <- ssn_import(
 
 summary(sfp)
 #####################################################################################################
-
-sfp$obs$SSC_mg_L_adj <- ifelse(sfp$obs$SSC_mg_L == 0, 0.05, sfp$obs$SSC_mg_L)
+sfp$obs$SSC_mg_L_adj <- ifelse(sfp$obs$SSC_mg_L == 0, 0.24, sfp$obs$SSC_mg_L)
 sfp_drop <- sfp # copy 
-sfp_drop$obs <- sfp_drop$obs[-596, ] # drops alder creek 6000 value
+# sfp_drop$obs <- sfp_drop$obs[-596, ] # drops alder creek 6000 value
+
+sfp_drop$obs$log_SSC <- log(sfp_drop$obs$SSC_mg_L_adj) # uses log transform of SSC
+# sfp_drop$obs$log_discharge <- log(sfp_drop$obs$Discharge.cfs.) # uses log of discharge
+sfp_drop$obs$log_ws_area_km2 <- log(sfp_drop$obs$ws_area_km2) # uses log of watershed area
 
 #log plus one of days since fire end 
 sfp_drop$obs$log_days_since_fire_end <- log1p(sfp_drop$obs$days_since_fire_end)
-
-#relative discharge 
-sfp_drop$obs$discharge_adj <- sfp_drop$obs$Discharge.cfs. * sfp_drop$obs$ws_area_km2
 
 # the largest SSC values and their row numbers
 obs <- st_drop_geometry(sfp_drop$obs)
@@ -32,107 +32,120 @@ top
 
 sfp_drop$obs$flow_recency_sq   <- sfp_drop$obs$flow_recency^2
 sfp_drop$obs$flow_proximity_sq <- sfp_drop$obs$flow_proximity^2
-sfp_drop$obs$flow_to_stream_inv_sq <- sfp_drop$obs$flow_to_stream_inv^2
+sfp_drop$obs$flow_to_stream_sq <- sfp_drop$obs$flow_to_stream^2
 
 #####################################################################################################
 
 ssn_create_distmat(sfp_drop, overwrite = TRUE)
 
-glmModel <- ssn_glm(
-  formula = SSC_mg_L_adj ~ Discharge.cfs. + flow_recency + flow_proximity + precip_prev_48h + Kw_whole +
-  sbs_pct_mod_high + log_days_since_fire_end,
+lmModel <- ssn_lm(
+  formula = log_SSC ~ Discharge.cfs. + flow_recency + df_prox_25km + compiled_precip_48h + 
+  sbs_pct_mod_high + log_days_since_fire_end + clay_pct,
   sfp_drop,
-  family = "Gamma",
-  tailup_type = "exponential", taildown_type = "none", euclid_type = "none",
+  tailup_type = "exponential", taildown_type = "spherical", euclid_type = "gaussian",
   additive = "afvArea",
+  estmethod = 'reml',
   random = ~as.factor(locID)
 )
 
-summary(glmModel)
-varcomp(glmModel)
-glances(glmModel)
-plot(glmModel, which = 1:6)
+summary(lmModel)
+varcomp(lmModel)
+glances(lmModel)
+plot(lmModel, which = 1:6)
 
-aug <- augment(glmModel)
+aug <- augment(lmModel)
 print(aug)
 write.csv(aug, file = "augmented_model_data.csv", row.names = TRUE)
 
-top <- aug[order(-aug$.cooksd), c(".cooksd", "SSC_mg_L_adj","flow_recency", "flow_proximity")][1:10, ]
+top <- aug[order(-aug$.cooksd), c(".cooksd", "SSC_mg_L","flow_recency", "flow_proximity", "datetime")][1:10, ]
 top
 
-# predictions <- loocv(lmModel,ccv_predict = TRUE) # can make predictions at sampling points w/o prediction points
+###################################################################################################
+# Flow-to-stream distance half-distance comparison (flow_recency and df_prox_25km fixed)
+###################################################################################################
+###################################################################################################
+# Flow-to-stream distance half-distance comparison (flow_recency and df_prox_25km fixed)
+###################################################################################################
 
-#####################################################################################################
+obs_names <- names(st_drop_geometry(sfp_drop$obs))
+rec_vars  <- grep("^df_rec_", obs_names, value = TRUE)
 
-# n <- 25  # how many lowest and highest residuals to flag
+PROX_FIXED <- "df_prox_25km"
 
-# aug <- augment(glmModel)
-# aug$locID <- sfp_drop$obs$locID
+# fixed-effects terms shared by every model (everything except the recency term)
+base_terms_rec <- c("Discharge.cfs.", PROX_FIXED, "precip_prev_48h",
+                    "sbs_pct_mod_high", "log_days_since_fire_end",
+                    "log_ws_area_km2", "clay_pct", "ws_slope_mean_pct")
 
-# aug$group <- "other"
-# aug$group[order(aug$.std.resid)[1:n]] <- "lowest"
-# aug$group[order(aug$.std.resid, decreasing = TRUE)[1:n]] <- "highest"
+# candidates: no recency, the original flow_recency, and each df_rec_* column
+candidates_rec <- c("none", "flow_recency", rec_vars)
 
-# # Counts per site
-# site_counts <- aug |>
-#   st_drop_geometry() |>
-#   group_by(locID) |>
-#   summarise(n_total = n(),
-#             n_low   = sum(group == "lowest"),
-#             n_high  = sum(group == "highest"),
-#             net     = n_high - n_low,   # + = mostly underpredicted, - = mostly overpredicted
-#             .groups = "drop")
+fit_rec <- function(rec_term) {
+  terms <- if (rec_term == "none") base_terms_rec else c(base_terms_rec, rec_term)
+  f <- as.formula(paste("log_SSC ~", paste0("`", terms, "`", collapse = " + ")))
 
-# print(site_counts, n = Inf)
+  m <- tryCatch(
+    ssn_lm(
+      formula = f,
+      ssn.object = sfp_drop,
+      tailup_type = "exponential", taildown_type = "spherical", euclid_type = "gaussian",
+      additive = "afvArea",
+      estmethod = "ml",               # ML so AICc is comparable across different fixed effects
+      random = ~as.factor(locID)
+    ),
+    error = function(e) {
+      message("Model failed for ", rec_term, ": ", conditionMessage(e))
+      NULL
+    }
+  )
+  if (is.null(m)) return(NULL)
 
-# # One point per site
-# site_geom <- aug |>
-#   group_by(locID) |>
-#   slice(1) |>
-#   ungroup() |>
-#   select(locID)
+  g <- glances(m)
+  out <- data.frame(
+    recency   = rec_term,
+    n         = g$n,
+    AIC       = g$AIC,
+    AICc      = g$AICc,
+    logLik    = g$logLik,
+    pseudo_R2 = g$pseudo.r.squared
+  )
 
-# site_map <- left_join(site_geom, site_counts, by = "locID")
+  # estimate and p-value for the recency term (strip backticks in case tidy() keeps them)
+  if (rec_term != "none") {
+    tt  <- tidy(m)
+    row <- tt[gsub("`", "", tt$term) == rec_term, ]
+    out$rec_est <- row$estimate
+    out$rec_p   <- row$p.value
+  } else {
+    out$rec_est <- NA_real_
+    out$rec_p   <- NA_real_
+  }
+  out
+}
 
-# # Map: label is "low / high", color shows which direction dominates
-# ggplot() +
-#   geom_sf(data = sfp_drop$edges, color = "grey80") +
-#   geom_sf(data = site_map, aes(color = net), size = 5) +
-#   geom_sf_text(data = site_map, aes(label = paste0(n_low, " / ", n_high)),
-#                size = 3, nudge_y = 400) +
-#   scale_color_gradient2(low = "blue", mid = "grey70", high = "red",
-#                         midpoint = 0, name = "High - Low") +
-#   labs(title = "Flagged residuals per site (low / high)") +
-#   theme_minimal()
+rec_results <- lapply(candidates_rec, function(r) {
+  message("Fitting: ", r)
+  fit_rec(r)
+})
+rec_results <- do.call(rbind, rec_results)
 
-# # Bar chart: low vs high side by side for each site
-# site_counts |>
-#   select(locID, n_low, n_high) |>
-#   pivot_longer(c(n_low, n_high), names_to = "type", values_to = "count") |>
-#   mutate(type = recode(type, n_low = "lowest", n_high = "highest")) |>
-#   ggplot(aes(x = as.factor(locID), y = count, fill = type)) +
-#   geom_col(position = "dodge") +
-#   scale_fill_manual(values = c(lowest = "blue", highest = "red"), name = NULL) +
-#   labs(x = "Site", y = "# flagged observations") +
-#   theme_minimal()
+# rank by AICc (lower = better)
+rec_results$delta_AICc <- rec_results$AICc - min(rec_results$AICc)
+rec_results <- rec_results[order(rec_results$AICc), ]
+print(rec_results, row.names = FALSE)
 
+# sanity check: AICc is only comparable if every model used the same rows
+if (length(unique(rec_results$n)) > 1) {
+  warning("Models used different numbers of observations (NAs dropped). AICc comparison is not valid until n matches.")
+}
 
-# obs <- sf::st_drop_geometry(sfp_drop$obs)
-# ggplot(obs, aes(x = days_since_fire_end, y = SSC_mg_L)) +
-#   geom_point(alpha = 0.4) +
-#   geom_smooth(method = "loess", se = TRUE, color = "red") +
-#   scale_y_log10() +
-#   labs(x = "Days since fire end", y = "SSC (mg/L, log scale)") +
-#   theme_minimal()
-# ggplot(obs, aes(days_since_fire_end, SSC_mg_L, color = Discharge.cfs.)) +
-#   geom_point(alpha = 0.7) +
-#   scale_y_log10() +
-#   scale_color_viridis_c(trans = "log10") +
-#   theme_minimal()
-# res <- augment(glmModel)
-# obs$resid <- res$.resid   # or .std.resid
-# ggplot(obs, aes(days_since_fire_end, resid)) +
-#   geom_hline(yintercept = 0, color = "grey") +
-#   geom_point(alpha = 0.4) +
-#   geom_smooth(method = "loess", color = "red") +
-#   theme_minimal()
+write.csv(rec_results, "recency_model_comparison.csv", row.names = FALSE)
+
+# quick plot of delta AICc
+ggplot(rec_results, aes(x = reorder(recency, delta_AICc), y = delta_AICc)) +
+  geom_col() +
+  coord_flip() +
+  labs(x = NULL, y = "Delta AICc",
+       title = "Recency comparison") +
+  theme_minimal()
+

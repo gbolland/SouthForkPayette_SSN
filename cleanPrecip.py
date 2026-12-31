@@ -1,7 +1,7 @@
 from pathlib import Path
 import pandas as pd
 
-path = Path("03.5_SFP_other_precip/BNRI1.2026-09-16.csv")  # change folder if needed
+path = Path("03_banner_precip/BNRI1.2026-09-16.csv")  
 out_path = path.parent / "clean" / f"{path.stem}_hourly.csv"
 out_path.parent.mkdir(parents=True, exist_ok=True)
 

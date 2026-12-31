@@ -1,14 +1,9 @@
-# ---- Slide figures: coefficient plot + variance partitioning ----
 library(SSN2)
 library(broom)
 library(dplyr)
 library(ggplot2)
 
-mod <- meltLM   # swap in whichever model you go with
-
-# =========================================================
-# 1. Coefficient plot (significant predictors only)
-# =========================================================
+mod <- meltLM   
 
 # Display order, top to bottom (terms not in the model are ignored)
 label_order <- c(

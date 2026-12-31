@@ -83,7 +83,7 @@ ssn_create_distmat(sfp_melt, overwrite = TRUE)
 ssn_create_distmat(sfp_summer, overwrite = TRUE)
 
 winterLM <- ssn_lm(
-  formula = log_SSC ~ Discharge.cfs. + days_since_fire_end + ws_slope_mean_pct,
+  formula = log_SSC ~ compiled_precip_48h + Discharge.cfs. + days_since_fire_end + flow_recency + df_prox_25km,
   sfp_winter,
   tailup_type = "exponential", taildown_type = "spherical", euclid_type = "gaussian",
   additive = "afvArea",
@@ -93,8 +93,8 @@ winterLM <- ssn_lm(
 #elevation, ws_area_km2, flow_proximity,
 
 meltLM <- ssn_lm(
-  formula = log_SSC ~ Discharge.cfs. + flow_recency + sbs_pct_mod_high +
-  days_since_fire_end + log_ws_area_km2 + LC_Evergreen_Forest + ws_slope_mean_pct,
+  formula = log_SSC ~ compiled_precip_48h + Discharge.cfs. + flow_recency + sbs_pct_mod_high +
+  days_since_fire_end + log_ws_area_km2 + LC_Evergreen_Forest + ws_slope_mean_pct + df_prox_25km,
   sfp_melt,
   tailup_type = "exponential", taildown_type = "spherical", euclid_type = "gaussian",
   additive = "afvArea",
@@ -102,20 +102,20 @@ meltLM <- ssn_lm(
 )
 
 summerLM <- ssn_lm(
-  formula = log_SSC ~ Discharge.cfs. + flow_recency + sbs_pct_mod_high + 
-  days_since_fire_end + flow_proximity + log_ws_area_km2 + Kw_whole + ws_slope_mean_pct,
+  formula = log_SSC ~ compiled_precip_48h + Discharge.cfs. + flow_recency + sbs_pct_mod_high + 
+  days_since_fire_end + df_prox_25km + log_ws_area_km2 + Kw_whole + ws_slope_mean_pct,
   sfp_summer,
   tailup_type = "exponential", taildown_type = "spherical", euclid_type = "gaussian",
   additive = "afvArea",
   random = ~as.factor(locID)
 )
 
-aug <- augment(summerLM)
-write.csv(aug, file = "aug_summerLM.csv", row.names = TRUE)
+# aug <- augment(summerLM)
+# write.csv(aug, file = "aug_summerLM.csv", row.names = TRUE)
 
-summary(meltLM)
-glances(meltLM)
-varcomp(meltLM)
+summary(summerLM)
+glances(summerLM)
+varcomp(summerLM)
 
 plot(meltLM, which = 1:6)
 
